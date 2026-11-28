@@ -3,8 +3,10 @@
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
-from adapters.data_api import parse_trade
+import pytest
+from adapters.data_api import DataApi, parse_trade
 from adapters.gamma_api import GammaApi, parse_market, parse_resolution
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -34,6 +36,15 @@ def test_parse_trade_maps_data_api_fields() -> None:
     assert t.transaction_hash == raw["transaction_hash"]
     assert t.time == datetime.fromtimestamp(raw["timestamp"], UTC)
     assert t.side in ("BUY", "SELL")
+
+
+@pytest.mark.parametrize(("taker_only", "sent"), [(True, "true"), (False, "false")])
+def test_iter_trades_always_sends_taker_only(taker_only: bool, sent: str) -> None:
+    api = DataApi("https://example.test")
+    with patch.object(api._session, "get") as get:
+        get.return_value.json.return_value = {"data": [], "pagination": {"has_more": False}}
+        assert list(api.iter_trades(["0xa"], taker_only)) == []
+    assert get.call_args.kwargs["params"]["taker_only"] == sent  # the API would default to true
 
 
 def test_parse_resolution_finds_winner_from_real_response() -> None:

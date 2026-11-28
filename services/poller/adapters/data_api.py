@@ -35,8 +35,12 @@ class DataApi(TradeApiPort):
         self._session = requests.Session()
         self._session.headers.update({"Accept": "application/json"})
 
-    def iter_trades(self, condition_ids: list[str]) -> Iterator[Trade]:
-        params: dict[str, str | int] = {"condition": ",".join(condition_ids), "limit": PAGE_SIZE}
+    def iter_trades(self, condition_ids: list[str], taker_only: bool) -> Iterator[Trade]:
+        params: dict[str, str | int] = {
+            "condition": ",".join(condition_ids),
+            "limit": PAGE_SIZE,
+            "taker_only": "true" if taker_only else "false",  # the API's default is true
+        }
         while True:
             resp = self._session.get(f"{self._base_url}/v2/trades", params=params, timeout=self._timeout)
             resp.raise_for_status()

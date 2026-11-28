@@ -61,12 +61,16 @@ def trade(cid: str, minutes_ago: int) -> Trade:
 
 
 class FakeTradeApi(TradeApiPort):
-    def __init__(self, trades: list[Trade]):
-        self._trades = sorted(trades, key=lambda t: t.time, reverse=True)
+    def __init__(self, trades: list[Trade], makers: list[Trade] | None = None):
+        self._takers = sorted(trades, key=lambda t: t.time, reverse=True)
+        # Like the real API, the unfiltered answer holds all rows and does not say which are makers.
+        self._all = sorted(trades + (makers or []), key=lambda t: t.time, reverse=True)
         self.consumed = 0
+        self.requests: list[bool] = []  # taker_only of each request
 
-    def iter_trades(self, condition_ids: list[str]) -> Iterator[Trade]:
-        for t in self._trades:
+    def iter_trades(self, condition_ids: list[str], taker_only: bool) -> Iterator[Trade]:
+        self.requests.append(taker_only)
+        for t in self._takers if taker_only else self._all:
             if t.condition_id in condition_ids:
                 self.consumed += 1
                 yield t
@@ -101,7 +105,24 @@ def test_poll_trades_second_cycle_does_not_reread_backfill() -> None:
     use_case.execute(NOW)
     api.consumed = 0
     use_case.execute(NOW + timedelta(minutes=1))
-    assert api.consumed <= 3  # stops near the last check, even though 0xquiet never had a trade
+    assert api.consumed <= 6  # both requests stop near the last check, even though 0xquiet never had a trade
+    use_case.execute(NOW + timedelta(minutes=4))
+    api.requests.clear()
+    use_case.execute(NOW + timedelta(minutes=7))
+    assert api.requests == [True]  # no new taker rows: no second request for makers
+
+
+def test_poll_trades_marks_makers_and_skips_rows_without_a_known_taker() -> None:
+    taker = trade("0xa", 5)
+    maker = replace(taker, proxy_wallet="0xmaker", side="SELL")
+    late = replace(trade("0xa", 1), proxy_wallet="0xlate")  # appeared after the taker request
+    repo = FakeRepo(ids=["0xa"])
+    api = FakeTradeApi([taker], makers=[maker, late])
+    use_case = PollTrades(api, repo, window=timedelta(hours=24), grace=timedelta(hours=6), backfill=timedelta(hours=1))
+
+    assert use_case.execute(NOW) == 2
+    assert {(t.proxy_wallet, t.is_taker) for t in repo.trades} == {("0xw", True), ("0xmaker", False)}
+    assert api.requests == [True, False]
 
 
 class FakeResolutionApi(ResolutionApiPort):

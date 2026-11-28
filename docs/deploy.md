@@ -88,6 +88,18 @@ visibility to **public**. Otherwise the server cannot pull them without a login.
 "Require a pull request before merging" and "Require status checks to pass" with
 `secret-scan`, `poller` and `ws-subscriber`. Checks can only be selected after they ran once.
 
+## Schema changes on an existing database
+
+`db/init/001_schema.sql` only runs on an empty volume. When a release adds a column, run the change on
+the server **before** merging to `main` (the merge deploys automatically). As `deploy` in
+`~/polydetector`:
+
+```bash
+# trades.is_taker (maker rows). Safe to run twice; the running poller ignores the column.
+docker compose -f docker-compose.yaml exec -T timescaledb sh -c \
+  'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ALTER TABLE trades ADD COLUMN IF NOT EXISTS is_taker boolean NOT NULL DEFAULT true;"'
+```
+
 ## 4. Backups and alarm (cron, as `deploy`)
 
 ```bash

@@ -29,6 +29,7 @@ class Trade:
     size: float
     price: float
     outcome: str | None
+    is_taker: bool = True  # False: the resting (maker) side of a fill
 
 
 @dataclass(frozen=True)

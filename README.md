@@ -23,8 +23,9 @@ Data API v2 ─→           …and trades with wallet + transaction hash ──
   ([ADR 5](docs/adr/0005-watch-only-markets-closing-soon.md)).
 - **Hot path:** spikes are detected in the WebSocket process before anything is stored
   ([ADR 3](docs/adr/0003-java-hot-path-with-in-process-spike-detection.md)).
-- **Who traded:** wallet-level trades from the Data API, joinable to live events via `transaction_hash`
-  ([ADR 4](docs/adr/0004-wallet-trades-from-data-api-v2.md)).
+- **Who traded:** the live feed has no wallets. The poller loads them from the Data API, one row per
+  wallet and fill (taker and makers, see `is_taker`). `transaction_hash` links them to the live trade
+  events ([ADR 4](docs/adr/0004-wallet-trades-from-data-api-v2.md)).
 - **No broker:** services share one DB schema, [`db/init/001_schema.sql`](db/init/001_schema.sql)
   ([ADR 2](docs/adr/0002-services-write-directly-to-timescaledb.md)).
 
@@ -35,7 +36,7 @@ Each service follows Clean Architecture: entities → use cases with ports → a
 | `markets` | poller | current state per market, incl. token ids |
 | `market_snapshots` | poller | prices, volume, liquidity per poll |
 | `market_resolutions` | poller | who won, once a market resolved (needed for backtests) |
-| `trades` | poller | trades with proxy wallet and tx hash |
+| `trades` | poller | taker and maker rows with proxy wallet and tx hash |
 | `price_changes` | ws-subscriber | order-book changes, one typed row each (compressed after 1 day, [ADR 9](docs/adr/0009-order-book-changes-as-typed-rows.md)) |
 | `ws_events` | ws-subscriber | order-book snapshots, trades and other events, raw JSON |
 | `spikes` | ws-subscriber | detected volume spikes |

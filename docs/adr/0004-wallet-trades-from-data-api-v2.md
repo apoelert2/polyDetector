@@ -18,7 +18,17 @@ Use the Data API v2 for the data-collection month. Poll trades for watched marke
 condition ids (the API maximum), newest first, until the last seen trade per market. Store
 `transaction_hash` with every trade.
 
+The API returns only taker rows unless asked (`taker_only` defaults to true), and a row does not say
+which side it is. The poller therefore asks twice: taker rows first, then all rows. A row of a known
+taker transaction that is not a taker row is a maker row.
+
 ## Consequences
+- Up to two requests per batch of markets instead of one; about three times as many rows (measured on
+  two markets).
+- Sum volume over `is_taker` rows only, or each fill counts about twice.
+- Database created before the `is_taker` column: run this once, before deploying the new poller:
+  `ALTER TABLE trades ADD COLUMN IF NOT EXISTS is_taker boolean NOT NULL DEFAULT true;`
+- Maker rows older than the switch are not fetched automatically.
 - `transaction_hash` also appears in WebSocket `last_trade_price` events, so a live spike can be joined
   to the wallets behind it.
 - Each trade can later be verified on-chain, and an on-chain ingester can be added without schema changes.
