@@ -18,8 +18,9 @@ class ResolutionApiPort(ABC):
 
 class TradeApiPort(ABC):
     @abstractmethod
-    def iter_trades(self, condition_ids: list[str]) -> Iterator[Trade]:
-        """Yield trades for the given markets, newest first."""
+    def iter_trades(self, condition_ids: list[str], taker_only: bool) -> Iterator[Trade]:
+        """Yield trades for the given markets, newest first: only the taker row of each fill, or the
+        taker and maker rows. The rows do not say which is which."""
 
 
 class RepositoryPort(ABC):

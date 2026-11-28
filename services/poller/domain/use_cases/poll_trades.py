@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from domain.entities import Trade
@@ -39,13 +40,33 @@ class PollTrades:
         latest = self._repo.latest_trade_times(batch)
         since = {cid: self._checked.get(cid) or latest.get(cid) or now - self._backfill for cid in batch}
         stop_at = min(since.values()) - OVERLAP
-        trades: list[Trade] = []
-        for t in self._api.iter_trades(batch):
-            if t.time < stop_at:
-                break
-            if t.time >= since.get(t.condition_id, stop_at) - OVERLAP:
-                trades.append(t)
+        takers = self._fetch(batch, since, stop_at, taker_only=True)
+        trades = takers + self._makers(batch, since, stop_at, takers)
         self._repo.save_trades(trades)
         for cid in batch:
             self._checked[cid] = now
         return len(trades)
+
+    def _makers(
+        self, batch: list[str], since: dict[str, datetime], stop_at: datetime, takers: list[Trade]
+    ) -> list[Trade]:
+        if not takers:
+            return []  # every fill has a taker row: no new takers, no new makers
+        taker_rows = set(takers)
+        # Every fill (transaction) has one taker row. A fill that appeared after the taker request is
+        # skipped here and read next cycle, so a taker row is never stored as a maker.
+        taker_txs = {t.transaction_hash for t in takers}
+        return [
+            replace(t, is_taker=False)
+            for t in self._fetch(batch, since, stop_at, taker_only=False)
+            if t not in taker_rows and t.transaction_hash in taker_txs
+        ]
+
+    def _fetch(self, batch: list[str], since: dict[str, datetime], stop_at: datetime, taker_only: bool) -> list[Trade]:
+        trades: list[Trade] = []
+        for t in self._api.iter_trades(batch, taker_only):
+            if t.time < stop_at:
+                break
+            if t.time >= since.get(t.condition_id, stop_at) - OVERLAP:
+                trades.append(t)
+        return trades

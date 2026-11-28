@@ -20,8 +20,9 @@ VALUES (%s, %s, %s, %s, %s, %s)
 """
 
 INSERT_TRADE = """
-INSERT INTO trades (time, transaction_hash, condition_id, token_id, proxy_wallet, side, size, price, outcome)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+INSERT INTO trades
+    (time, transaction_hash, condition_id, token_id, proxy_wallet, side, size, price, outcome, is_taker)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT DO NOTHING
 """
 
@@ -103,6 +104,7 @@ class PostgresRepository(RepositoryPort):
                         t.size,
                         t.price,
                         t.outcome,
+                        t.is_taker,
                     )
                     for t in trades
                 ],
