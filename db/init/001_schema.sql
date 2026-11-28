@@ -79,6 +79,8 @@ ALTER TABLE price_changes SET (timescaledb.compress, timescaledb.compress_segmen
 SELECT add_compression_policy('price_changes', INTERVAL '1 day');
 
 -- Trades with wallet, from the Data API. transaction_hash joins with ws_events (last_trade_price).
+-- One row per wallet and fill: the taker plus the makers it matched. Filter on is_taker before summing
+-- volume or joining with ws_events, or every fill counts about twice.
 CREATE TABLE trades (
     time             timestamptz      NOT NULL,
     transaction_hash text             NOT NULL,
@@ -91,7 +93,10 @@ CREATE TABLE trades (
     outcome          text,
     -- our clock at insert, to simulate when a strategy could have known the wallet; NULL for rows from before it existed.
     recorded_at      timestamptz DEFAULT now(),
-    -- shortcut: two identical fills (same wallet, token, side, size, price) in one tx collapse into one row.
+    -- default true: rows from before this column existed are all taker rows (the API's default filter).
+    is_taker         boolean          NOT NULL DEFAULT true,
+    -- shortcut: two identical rows (same wallet, token, side, size, price) in one tx collapse into one.
+    -- Seen for about 1 % of rows when maker rows are included (2 markets sampled); revisit if volume must be exact.
     UNIQUE (transaction_hash, token_id, proxy_wallet, side, size, price, time)
 );
 SELECT create_hypertable('trades', 'time');
