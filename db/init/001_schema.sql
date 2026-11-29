@@ -61,7 +61,7 @@ SELECT add_compression_policy('ws_events', INTERVAL '1 day');
 -- Order-book changes, one row per changed asset. Typed columns instead of a ~660 byte JSON per event.
 -- segmentby asset_id: compression stores each asset's series together (time deltas, price runs), and
 -- reads of one asset in compressed chunks are fast without an index. An (asset_id, time) index would be
--- as big as the table itself (measured: 25 MB for a 33 MB table) for the one uncompressed day only.
+-- as big as the table itself (measured: 25 MB for a 33 MB table) for the few uncompressed hours only.
 CREATE TABLE price_changes (
     time        timestamptz      NOT NULL,  -- event time from Polymarket
     received_at timestamptz      NOT NULL,  -- our clock
@@ -73,10 +73,12 @@ CREATE TABLE price_changes (
     best_bid    double precision,
     best_ask    double precision
 );
-SELECT create_hypertable('price_changes', 'time', chunk_time_interval => INTERVAL '1 day');
+-- 6-hour chunks, compressed 2 h after they end (checked hourly): at most about 9 h stay uncompressed.
+-- With 1-day chunks and a 1-day delay, two uncompressed days would not fit on the 100 GB volume.
+SELECT create_hypertable('price_changes', 'time', chunk_time_interval => INTERVAL '6 hours');
 ALTER TABLE price_changes SET (timescaledb.compress, timescaledb.compress_segmentby = 'asset_id',
                                timescaledb.compress_orderby = 'time DESC');
-SELECT add_compression_policy('price_changes', INTERVAL '1 day');
+SELECT add_compression_policy('price_changes', INTERVAL '2 hours', schedule_interval => INTERVAL '1 hour');
 
 -- Trades with wallet, from the Data API. transaction_hash joins with ws_events (last_trade_price).
 -- One row per wallet and fill: the taker plus the makers it matched. Filter on is_taker before summing
