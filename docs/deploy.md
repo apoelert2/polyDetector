@@ -16,7 +16,7 @@ The deploy key can only run `scripts/deploy.sh` with a commit that is on `main`
 
 ## 1. Server
 
-1. Create the server (2 GB+ RAM, 80 GB+ disk, see the sizing note below) with **your own SSH key**.
+1. Create the server (2 GB+ RAM, 200 GB block storage for a month of data, see [Sizing](#sizing)) with **your own SSH key**.
    Disable password login.
 2. Cloud firewall: allow inbound **TCP 22 only**. The DB is bound to `127.0.0.1` anyway.
 3. As root, install Docker from the [official guide](https://docs.docker.com/engine/install/ubuntu/), then:
@@ -100,6 +100,21 @@ docker compose -f docker-compose.yaml exec -T timescaledb sh -c \
   'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ALTER TABLE trades ADD COLUMN IF NOT EXISTS is_taker boolean NOT NULL DEFAULT true;"'
 ```
 
+For a database created before 2026-11-29, switch `price_changes` to the faster compression (reversible;
+the new chunk size applies to new chunks only). Open a prompt with
+`docker compose -f docker-compose.yaml exec timescaledb sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`
+and run:
+
+```sql
+SELECT compress_chunk(c, if_not_compressed => true)  -- frees space now: all chunks of finished days
+FROM show_chunks('price_changes', older_than => date_trunc('day', now(), 'UTC')) c;
+BEGIN;
+SELECT remove_compression_policy('price_changes');
+SELECT add_compression_policy('price_changes', compress_after => INTERVAL '2 hours', schedule_interval => INTERVAL '1 hour');
+SELECT set_chunk_time_interval('price_changes', INTERVAL '6 hours');
+COMMIT;
+```
+
 ## 4. Backups and alarm (cron, as `deploy`)
 
 ```bash
@@ -132,21 +147,24 @@ compose exec -T timescaledb sh -c 'psql -U "$POSTGRES_USER" -d restored -c "SELE
 
 ## Sizing
 
-Measured locally on 2026-11-10 (about 700 tokens, 24 h window, mid-day Europe):
+Measured on the server on 2026-11-29 (39 tags, 72 h window, about 1,100 markets):
 
 | | Value |
 |---|---|
-| RAM, all services | about 370 MB |
-| order-book changes | about 22,000 rows/min |
-| uncompressed (table + time index) | about 260 bytes/row, so about 8 GB per day for the current day |
-| compressed (1 day after it ended) | about 23 bytes/row on a 6-minute sample (factor 11.8), so about 0.75 GB per day |
+| RAM | 2.9 of 3.7 GB still available |
+| order-book changes, uncompressed | about 26 GB in the first 18 hours of a day, so about 34 GB per day |
+| compression | factor 13 on a partial day of 630 MB (from before the window was widened) |
 
-That is about **22 GB per month compressed, plus about 17 GB for the two newest, still uncompressed
-days**. A 100 GB block storage leaves plenty of room. The rate depends on market activity (it will be
-lower at night), and a full day compresses better than the small sample. Check it after a few days:
+If the factor holds, that is about 2.6 GB per day or **about 80 GB per month compressed**, plus up to
+about 9 hours of uncompressed rows (about 13 GB), plus dumps and WAL. **100 GB is not enough for a month
+at this rate: plan 200 GB** (a Hetzner volume can grow online, then run `resize2fs` on its device; it
+cannot shrink). These are projections from one day; check after a few days:
 
 ```sql
 SELECT pg_size_pretty(hypertable_size('price_changes')) AS total,
-       pg_size_pretty(after_compression_total_bytes) AS compressed_part
+       pg_size_pretty(before_compression_total_bytes) AS compressed_chunks_before,
+       pg_size_pretty(after_compression_total_bytes) AS compressed_chunks_after
 FROM hypertable_compression_stats('price_changes');
 ```
+
+`scripts/backup.sh` only dumps while twice the database size is free, so copy data off the server early.
