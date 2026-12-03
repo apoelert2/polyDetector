@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 
 import requests
-from domain.entities import Market, Resolution
+from domain.entities import Market, MarketText, Resolution
 from domain.use_cases.ports import MarketApiPort, ResolutionApiPort
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,8 @@ def parse_market(raw: dict[str, Any], tag_id: int) -> Market | None:
         volume_24h=_float(raw.get("volume24hr")),
         liquidity=_float(raw.get("liquidity")),
         tag_ids=(tag_id,),
+        description=raw.get("description") or "",
+        resolution_source=raw.get("resolutionSource") or "",
     )
 
 
@@ -71,6 +73,12 @@ def parse_resolution(raw: dict[str, Any]) -> Resolution | None:
         winning_token_id=None if winner is None else tokens[winner],
         winning_outcome=None if winner is None else outcomes[winner],
         final_prices=prices,
+        text=MarketText(
+            raw["conditionId"],
+            raw.get("question") or "",
+            raw.get("description") or "",
+            raw.get("resolutionSource") or "",
+        ),
     )
 
 
