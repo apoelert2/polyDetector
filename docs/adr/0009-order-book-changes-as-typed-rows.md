@@ -15,7 +15,7 @@ The first version stored every WebSocket event as raw JSON in `ws_events`. A two
 `price_change` events are split into one row per changed asset in `price_changes`, with typed columns
 (`price`, `size`, `side`, `best_bid`, `best_ask`) instead of JSON. The split happens in the DB writer
 thread, not on the WebSocket thread, so detection latency is unchanged. The table is compressed per
-asset after one day (`segmentby asset_id`).
+asset (`segmentby asset_id`): 6-hour chunks, 2 hours after they end.
 
 Everything else stays raw in `ws_events`: order-book snapshots (`book`), trades and tick size changes.
 A `price_change` that cannot be split (missing field, number that does not parse) is stored raw in
@@ -30,6 +30,10 @@ compressed (factor 11.8). At about 22,000 rows/min that is about 0.75 GB per day
 month, compared with more than 100 GB for raw JSON. The extra `(asset_id, time)` index that was in the
 first version was as large as the table (25 MB for 33 MB), so it was dropped: compressed chunks are
 segmented by asset and need no index.
+
+Update 2026-11-29: first run on the server (72 h window, about 1,100 markets) wrote about 26 GB of
+uncompressed rows in the first 18 hours of a day. The original setting (1-day chunks, compressed after
+1 day) keeps up to two such days uncompressed, so the chunks were made smaller and are compressed sooner.
 
 ## Consequences
 - Much smaller data, and queries like "best bid of an asset over time" need no JSON parsing.
