@@ -82,3 +82,13 @@ def test_fetch_resolutions_skips_unreadable_record_and_keeps_the_rest() -> None:
     api = GammaApi("http://gamma.test")
     api._session = FakeSession()  # type: ignore[assignment]
     assert [r.condition_id for r in api.fetch_resolutions(["0xbad", good["conditionId"]])] == [good["conditionId"]]
+
+
+def test_parse_market_and_resolution_keep_the_wording() -> None:
+    wording = {"description": "Resolves Yes if ...", "resolutionSource": "https://example.test"}
+    market = parse_market({**json.loads((FIXTURES / "gamma_markets.json").read_text())[0], **wording}, tag_id=2)
+    resolved = parse_resolution({**json.loads((FIXTURES / "gamma_resolved_market.json").read_text())[0], **wording})
+    assert market is not None and resolved is not None and resolved.text is not None
+    assert (market.description, market.resolution_source) == (wording["description"], wording["resolutionSource"])
+    assert resolved.text.description == wording["description"]
+    assert resolved.text.resolution_source == wording["resolutionSource"]

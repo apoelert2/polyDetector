@@ -31,6 +31,8 @@ check "markets closing in window, with token ids" \
   "SELECT count(*) FROM markets WHERE NOT closed AND end_date > now() AND cardinality(token_ids) > 0" || status=1
 check "market snapshots with prices" \
   "SELECT count(*) FROM market_snapshots WHERE cardinality(outcome_prices) > 0" || status=1
+check "market wording history" \
+  "SELECT count(*) FROM market_texts" || status=1
 check "trades with wallet" \
   "SELECT count(*) FROM trades WHERE proxy_wallet LIKE '0x%'" || status=1
 check "order-book updates (price_changes)" \

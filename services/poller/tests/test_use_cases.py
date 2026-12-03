@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from domain.entities import Market, Resolution, Trade
+from domain.entities import Market, MarketText, Resolution, Trade
 from domain.use_cases.poll_markets import PollMarkets
 from domain.use_cases.poll_trades import PollTrades
 from domain.use_cases.ports import MarketApiPort, RepositoryPort, ResolutionApiPort, TradeApiPort
@@ -19,12 +19,16 @@ class FakeRepo(RepositoryPort):
         self.markets: list[Market] = []
         self.trades: list[Trade] = []
         self.resolutions: list[Resolution] = []
+        self.texts: list[MarketText] = []
         self.unresolved_range: tuple[datetime, datetime] | None = None
         self._ids = ids or []
         self._latest = latest or {}
 
     def save_markets(self, markets: list[Market], polled_at: datetime) -> None:
         self.markets = markets
+
+    def save_market_texts(self, texts: list[MarketText], seen_at: datetime) -> None:
+        self.texts += texts
 
     def closing_market_ids(self, end_min: datetime, end_max: datetime) -> list[str]:
         return self._ids
@@ -147,3 +151,32 @@ def test_resolve_markets_does_not_call_api_when_nothing_is_pending() -> None:
     api = FakeResolutionApi(set())
     assert ResolveMarkets(api, FakeRepo(), timedelta(days=14)).execute(NOW) == 0
     assert api.asked == []
+
+
+class NoTextTableRepo(FakeRepo):
+    def save_market_texts(self, texts: list[MarketText], seen_at: datetime) -> None:
+        raise RuntimeError('relation "market_texts" does not exist')
+
+
+def test_poll_markets_records_wording() -> None:
+    repo = FakeRepo()
+    PollMarkets(FakeMarketApi(), repo, timedelta(hours=24), timedelta(hours=6)).execute([2], NOW)
+    assert repo.texts == [MarketText("0xa", "Q?", "", "")]
+
+
+def test_poll_markets_keeps_collecting_if_wording_cannot_be_saved() -> None:
+    repo = NoTextTableRepo()
+    assert PollMarkets(FakeMarketApi(), repo, timedelta(hours=24), timedelta(hours=6)).execute([2], NOW) == 1
+    assert len(repo.markets) == 1
+
+
+def test_resolve_markets_records_the_wording_at_resolution() -> None:
+    text = MarketText("0xa", "Q?", "edited after the market ended", "")
+
+    class Api(FakeResolutionApi):
+        def fetch_resolutions(self, condition_ids: list[str]) -> list[Resolution]:
+            return [replace(r, text=text) for r in super().fetch_resolutions(condition_ids)]
+
+    repo = FakeRepo(ids=["0xa"])
+    ResolveMarkets(Api({"0xa"}), repo, timedelta(days=14)).execute(NOW)
+    assert repo.texts == [text]

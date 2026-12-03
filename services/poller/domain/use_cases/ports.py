@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from datetime import datetime
 
-from domain.entities import Market, Resolution, Trade
+from domain.entities import Market, MarketText, Resolution, Trade
 
 
 class MarketApiPort(ABC):
@@ -26,6 +26,10 @@ class TradeApiPort(ABC):
 class RepositoryPort(ABC):
     @abstractmethod
     def save_markets(self, markets: list[Market], polled_at: datetime) -> None: ...
+
+    @abstractmethod
+    def save_market_texts(self, texts: list[MarketText], seen_at: datetime) -> None:
+        """Store each text that differs from the last one stored for its market."""
 
     @abstractmethod
     def closing_market_ids(self, end_min: datetime, end_max: datetime) -> list[str]: ...

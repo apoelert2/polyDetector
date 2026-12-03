@@ -2,8 +2,9 @@ import logging
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from domain.entities import Market
+from domain.entities import Market, MarketText
 from domain.use_cases.ports import MarketApiPort, RepositoryPort
+from domain.use_cases.record_texts import record_texts
 
 logger = logging.getLogger(__name__)
 
@@ -31,4 +32,6 @@ class PollMarkets:
                 # A market can carry several interesting tags: store it once with all of them.
                 by_id[m.condition_id] = m if seen is None else replace(seen, tag_ids=seen.tag_ids + m.tag_ids)
         self._repo.save_markets(list(by_id.values()), now)
+        texts = [MarketText(m.condition_id, m.question, m.description, m.resolution_source) for m in by_id.values()]
+        record_texts(self._repo, texts, now)
         return len(by_id)

@@ -100,6 +100,23 @@ docker compose -f docker-compose.yaml exec -T timescaledb sh -c \
   'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ALTER TABLE trades ADD COLUMN IF NOT EXISTS is_taker boolean NOT NULL DEFAULT true;"'
 ```
 
+For a database without `market_texts` (wording history). Until it exists, the poller logs an error each
+cycle and keeps collecting everything else:
+
+```bash
+docker compose -f docker-compose.yaml exec -T timescaledb sh -c \
+  'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+CREATE TABLE IF NOT EXISTS market_texts (
+    condition_id      text        NOT NULL,
+    seen_at           timestamptz NOT NULL,  -- our clock when first seen; the edit itself may be earlier
+    question          text        NOT NULL,
+    description       text        NOT NULL,
+    resolution_source text        NOT NULL,
+    PRIMARY KEY (condition_id, seen_at)
+);
+SQL
+```
+
 For a database created before 2026-11-29, switch `price_changes` to the faster compression (reversible;
 the new chunk size applies to new chunks only). Open a prompt with
 `docker compose -f docker-compose.yaml exec timescaledb sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`
