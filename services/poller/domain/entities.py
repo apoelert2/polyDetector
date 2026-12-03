@@ -3,6 +3,16 @@ from datetime import datetime
 
 
 @dataclass(frozen=True)
+class MarketText:
+    """The wording a market is traded and resolved on. Polymarket can edit it while the market runs."""
+
+    condition_id: str
+    question: str
+    description: str
+    resolution_source: str
+
+
+@dataclass(frozen=True)
 class Market:
     condition_id: str
     question: str
@@ -16,6 +26,8 @@ class Market:
     volume_24h: float | None
     liquidity: float | None
     tag_ids: tuple[int, ...]
+    description: str = ""
+    resolution_source: str = ""
 
 
 @dataclass(frozen=True)
@@ -41,3 +53,4 @@ class Resolution:
     winning_token_id: str | None
     winning_outcome: str | None
     final_prices: tuple[float, ...]
+    text: MarketText | None = None  # wording at resolution time

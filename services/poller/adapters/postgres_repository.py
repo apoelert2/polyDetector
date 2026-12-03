@@ -1,7 +1,8 @@
+from dataclasses import asdict
 from datetime import datetime
 
 import psycopg
-from domain.entities import Market, Resolution, Trade
+from domain.entities import Market, MarketText, Resolution, Trade
 from domain.use_cases.ports import RepositoryPort
 from settings import DbSettings
 
@@ -12,6 +13,20 @@ ON CONFLICT (condition_id) DO UPDATE SET
     question = EXCLUDED.question, slug = EXCLUDED.slug, end_date = EXCLUDED.end_date,
     closed = EXCLUDED.closed, tag_ids = EXCLUDED.tag_ids, outcomes = EXCLUDED.outcomes,
     token_ids = EXCLUDED.token_ids, updated_at = EXCLUDED.updated_at
+"""
+
+# A new row only if the wording differs from the latest one (so a change back to an older wording counts too).
+INSERT_TEXT = """
+INSERT INTO market_texts (condition_id, seen_at, question, description, resolution_source)
+SELECT %(condition_id)s, %(seen_at)s, %(question)s, %(description)s, %(resolution_source)s
+WHERE NOT EXISTS (
+    SELECT 1 FROM (
+        SELECT question, description, resolution_source FROM market_texts
+        WHERE condition_id = %(condition_id)s ORDER BY seen_at DESC LIMIT 1
+    ) latest
+    WHERE latest.question = %(question)s AND latest.description = %(description)s
+        AND latest.resolution_source = %(resolution_source)s
+)
 """
 
 INSERT_SNAPSHOT = """
@@ -70,6 +85,12 @@ class PostgresRepository(RepositoryPort):
                     for m in markets
                 ],
             )
+
+    def save_market_texts(self, texts: list[MarketText], seen_at: datetime) -> None:
+        if not texts:
+            return
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.executemany(INSERT_TEXT, [{**asdict(t), "seen_at": seen_at} for t in texts])
 
     def closing_market_ids(self, end_min: datetime, end_max: datetime) -> list[str]:
         with self._connect() as conn:

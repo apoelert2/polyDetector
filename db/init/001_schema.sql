@@ -17,6 +17,17 @@ CREATE TABLE markets (
 );
 CREATE INDEX markets_end_date_idx ON markets (end_date) WHERE NOT closed;
 
+-- Wording history per market, written by the poller: one row when first seen and one per change.
+-- Not covered: "additional context" clarifications, which Polymarket publishes on-chain, not in the description.
+CREATE TABLE market_texts (
+    condition_id      text        NOT NULL,
+    seen_at           timestamptz NOT NULL,  -- our clock when first seen; the edit itself may be earlier
+    question          text        NOT NULL,
+    description       text        NOT NULL,
+    resolution_source text        NOT NULL,
+    PRIMARY KEY (condition_id, seen_at)
+);
+
 -- Who won, written once per market when Polymarket reports it resolved (needed to backtest strategies).
 -- winning_* are NULL if no outcome won outright (e.g. a 50/50 refund); final_prices has the raw values.
 CREATE TABLE market_resolutions (
