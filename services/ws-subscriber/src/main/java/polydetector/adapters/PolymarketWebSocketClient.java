@@ -27,6 +27,8 @@ public final class PolymarketWebSocketClient implements WebSocketPort {
     private static final Logger logger = LoggerFactory.getLogger(PolymarketWebSocketClient.class);
     private static final long RECONNECT_DELAY_SEC = 5;
     private static final long PING_INTERVAL_SEC = 10; // Polymarket expects a text PING about every 10 s
+    // Larger subscribe messages get no initial book snapshots: measured 2026-12-03, 500 ids gave all 500, 1000 gave 1.
+    static final int MAX_IDS_PER_MESSAGE = 500;
 
     private final URI uri;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -80,12 +82,24 @@ public final class PolymarketWebSocketClient implements WebSocketPort {
         Set<String> after = new HashSet<>(next);
         List<String> added = next.stream().filter(id -> !before.contains(id)).toList();
         List<String> removed = previous.stream().filter(id -> !after.contains(id)).toList();
+        List<String> messages = new ArrayList<>(batched(added, "subscribe"));
+        messages.addAll(batched(removed, "unsubscribe"));
+        return messages;
+    }
+
+    /** The messages that subscribe {@code ids} on a fresh connection. */
+    static List<String> subscriptionMessages(List<String> ids) {
+        int first = Math.min(ids.size(), MAX_IDS_PER_MESSAGE);
+        List<String> messages = new ArrayList<>(List.of(message(ids.subList(0, first), "type", "market")));
+        messages.addAll(batched(ids.subList(first, ids.size()), "subscribe"));
+        return messages;
+    }
+
+    private static List<String> batched(List<String> ids, String operation) {
         List<String> messages = new ArrayList<>();
-        if (!added.isEmpty()) {
-            messages.add(message(added, "operation", "subscribe"));
-        }
-        if (!removed.isEmpty()) {
-            messages.add(message(removed, "operation", "unsubscribe"));
+        for (int i = 0; i < ids.size(); i += MAX_IDS_PER_MESSAGE) {
+            List<String> batch = ids.subList(i, Math.min(i + MAX_IDS_PER_MESSAGE, ids.size()));
+            messages.add(message(batch, "operation", operation));
         }
         return messages;
     }
@@ -131,7 +145,7 @@ public final class PolymarketWebSocketClient implements WebSocketPort {
 
     private void sendSubscription(WebSocketClient ws) {
         List<String> ids = assetIds;
-        ws.send(message(ids, "type", "market"));
+        subscriptionMessages(ids).forEach(ws::send);
         logger.info("Subscribed to {} assets", ids.size());
     }
 
