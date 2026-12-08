@@ -162,6 +162,49 @@ compose exec -T timescaledb sh -c 'pg_restore -U "$POSTGRES_USER" -d restored --
 compose exec -T timescaledb sh -c 'psql -U "$POSTGRES_USER" -d restored -c "SELECT timescaledb_post_restore();"'
 ```
 
+## Daily off-site copy (a Raspberry Pi or any Linux box at home)
+
+The home machine **pulls**; the server holds no credentials for it. Each finished UTC day is fetched once
+as zstd-compressed CSV, missed days are caught up on the next run.
+
+On the home machine (backup disk mounted, target directory created **on the disk**):
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/polydetector-backup -N "" -C polydetector-backup
+cat >> ~/.ssh/config <<'EOF'
+Host polydetector-backup
+  HostName <server>
+  User deploy
+  IdentityFile ~/.ssh/polydetector-backup
+  IdentitiesOnly yes
+EOF
+```
+
+On the server, append the **public** key to `/home/deploy/.ssh/authorized_keys`, restricted to the export script:
+
+```
+command="/home/deploy/polydetector/scripts/export.sh",restrict ssh-ed25519 AAAA... polydetector-backup
+```
+
+The key has no passphrase so cron can use it. With this restriction it can only read table exports.
+
+Back on the home machine, copy `scripts/pull-backup.sh` there, connect once by hand to check the server's
+host key (`ssh polydetector-backup spikes 2026-12-01 | zstd -dc | head`), then `crontab -e`:
+
+```
+0 5 * * * flock -n /tmp/pull-backup.lock nice ~/pull-backup.sh /mnt/backup/polydetector >> ~/pull-backup.log 2>&1
+```
+
+Put `PING_URL=<ping URL of a second healthchecks.io check, period 1 day>` on its own line above it to get a
+mail when the copy stops.
+
+To load a file back, create the tables from `db/init/` and name the columns from the CSV header:
+
+```bash
+cols=$(zstd -dc trades-<date>.csv.zst | head -1)
+zstd -dc trades-<date>.csv.zst | psql <connection> -c "COPY trades ($cols) FROM STDIN WITH (FORMAT csv, HEADER)"
+```
+
 ## Sizing
 
 Measured on the server on 2026-11-29 (39 tags, 72 h window, about 1,100 markets):
